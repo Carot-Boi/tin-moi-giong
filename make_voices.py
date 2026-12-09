@@ -15,6 +15,7 @@ import shutil
 import sys
 import time
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 from pathlib import Path
 
 import httpx
@@ -25,11 +26,23 @@ VOICE = os.environ.get("VOICE", "Hải Đăng")
 BUDGET_S = int(os.environ.get("BUDGET_S", "2400"))   # mỗi lần chạy đọc tối đa ~40 phút, còn lại để lần sau
 OUT = Path("site")
 BITRATE = 48_000
+TZ = ZoneInfo("Asia/Ho_Chi_Minh")
+
+
+def spoken_time(iso: str | None) -> str:
+    """"lúc 7 giờ 5 ngày 9 tháng 12" theo giờ Việt Nam."""
+    if not iso:
+        return ""
+    t = datetime.fromisoformat(iso).astimezone(TZ)
+    minute = f"{t.minute} " if t.minute else ""
+    return f"lúc {t.hour} giờ {minute}ngày {t.day} tháng {t.month}"
 
 
 def text_of(a: dict, sources: dict) -> str:
     name = (sources.get(a.get("source_id")) or {}).get("name") or a.get("source_id", "")
-    return f"Tin từ {name}. {a.get('title_vi', '').strip()}. {a.get('summary_vi', '').strip()}"
+    when = spoken_time(a.get("published_at"))
+    when = f", đăng {when}" if when else ""
+    return f"Tin từ {name}{when}. {a.get('title_vi', '').strip()}. {a.get('summary_vi', '').strip()}"
 
 
 def digest(text: str) -> str:

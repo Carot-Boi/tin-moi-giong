@@ -1,0 +1,3 @@
+# Chỉ cài khi cần tạo giọng đọc (pipeline/voice.py tự cài). Ghim phiên bản để không vỡ bất ngờ.
+vieneu==3.8.7
+lameenc>=1.7

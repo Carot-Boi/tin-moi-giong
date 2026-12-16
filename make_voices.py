@@ -57,6 +57,18 @@ def get_json(client: httpx.Client, url: str, default):
         return default
 
 
+def get_retry(client: httpx.Client, url: str, tries: int = 3):
+    """Mạng GitHub đôi khi ngắt giữa chừng: thử lại vài lần thay vì làm hỏng cả lượt. None nếu vẫn lỗi."""
+    for i in range(tries):
+        try:
+            return client.get(url)
+        except httpx.HTTPError as e:
+            if i == tries - 1:
+                print(f"  bỏ qua {url}: {e}")
+                return None
+            time.sleep(2 * (i + 1))
+
+
 def plan(client: httpx.Client):
     latest = get_json(client, f"{SITE}/data/latest.json", None)
     if not latest:
@@ -90,8 +102,8 @@ def main() -> None:
         (OUT / "a").mkdir(parents=True)
         items = {}
         for aid, meta in keep.items():   # Pages mỗi lần deploy là trọn bộ → tải lại file cũ
-            r = client.get(f"{PAGES}/a/{aid}.mp3")
-            if r.status_code == 200 and r.headers.get("content-type", "").startswith("audio"):
+            r = get_retry(client, f"{PAGES}/a/{aid}.mp3")   # tải hỏng thì lần sau đọc lại tin đó
+            if r is not None and r.status_code == 200 and r.headers.get("content-type", "").startswith("audio"):
                 (OUT / "a" / f"{aid}.mp3").write_bytes(r.content)
                 items[aid] = meta
         print(f"Tải lại {len(items)}/{len(keep)} file")

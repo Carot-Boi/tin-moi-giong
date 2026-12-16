@@ -48,8 +48,16 @@ jobs:
         if: steps.plan.outputs.changed == '1'
         with:
           path: site
+      # GitHub đôi khi chưa kịp ghi nhận file vừa tải lên ("No artifacts named github-pages"): chờ rồi thử lại
       - uses: actions/deploy-pages@v4
+        id: deploy
         if: steps.plan.outputs.changed == '1'
+        continue-on-error: true
+      - name: Chờ rồi đưa lên lại
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - uses: actions/deploy-pages@v4
+        if: steps.deploy.outcome == 'failure'
       - name: Giữ lịch chạy (mỗi tháng một commit nhỏ)
         if: github.event_name == 'schedule'
         run: |

@@ -24,6 +24,7 @@ SITE = os.environ.get("SITE_URL", "https://bantinmoi.pages.dev").rstrip("/")
 PAGES = os.environ.get("PAGES_URL", "https://carot-boi.github.io/tin-moi-giong").rstrip("/")
 VOICE = os.environ.get("VOICE", "Hải Đăng")
 BUDGET_S = int(os.environ.get("BUDGET_S", "2400"))   # mỗi lần chạy đọc tối đa ~40 phút, còn lại để lần sau
+MAX_FAILS = 3   # chừng này tin đầu đều lỗi thì báo đỏ, không đưa bộ giọng thiếu lên web
 OUT = Path("site")
 BITRATE = 48_000
 TZ = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -111,6 +112,7 @@ def main() -> None:
     import voice  # chỉ nạp thư viện giọng khi thật sự cần đọc
 
     t0 = time.time()
+    made = failed = 0
     for aid, text, h in todo:
         if time.time() - t0 > BUDGET_S:
             print("Hết thời gian của lần chạy này, phần còn lại để lần sau")
@@ -120,7 +122,11 @@ def main() -> None:
             data = voice.synth_mp3([text], VOICE)
         except Exception as e:  # một tin lỗi không làm hỏng cả lượt
             print(f"  lỗi {aid}: {e}")
+            failed += 1
+            if not made and failed >= MAX_FAILS:   # hỏng thư viện/mô hình chứ không phải một tin lỗi
+                sys.exit(f"{failed} tin đầu đều lỗi: dừng, giữ nguyên bộ giọng đang có trên web")
             continue
+        made += 1
         (OUT / "a" / f"{aid}.mp3").write_bytes(data)
         items[aid] = {"bytes": len(data), "duration_s": round(len(data) * 8 / BITRATE), "hash": h}
         print(f"  {aid}: {items[aid]['duration_s']}s âm thanh, tạo mất {time.time() - t:.1f}s", flush=True)

@@ -1,25 +1,53 @@
 name: Đọc sẵn tin
 
+# Bộ hẹn giờ của kho tin-moi bấm chạy ngay khi web có tin mới; lịch dưới đây là dự phòng.
 on:
   schedule:
     - cron: "13,43 * * * *"   # mỗi 30 phút
   workflow_dispatch: {}
 
 permissions:
-  contents: write   # ghi .keepalive hằng tháng (GitHub tắt lịch chạy nếu kho 60 ngày không có commit)
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: voices
   cancel-in-progress: false
 
 jobs:
-  voices:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      todo: ${{ steps.plan.outputs.todo }}
+      changed: ${{ steps.plan.outputs.changed }}
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Xem có tin mới cần đọc không
+        id: plan
+        run: |
+          pip install -q httpx
+          python make_voices.py --plan
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.todo != '0'
+        with:
+          name: todo
+          path: todo.json
+          retention-days: 1
+
+  # chia tin cho tối đa 6 máy đọc cùng lúc
+  read:
+    needs: plan
+    if: needs.plan.outputs.todo != '0'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    environment:
-      name: github-pages
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -27,39 +55,71 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements-tts.txt
-      - name: Xem có tin mới cần đọc không
-        id: plan
-        run: |
-          pip install -q httpx
-          python make_voices.py --plan
       - name: Giữ mô hình giọng giữa các lần chạy
-        if: steps.plan.outputs.changed == '1'
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
           key: vieneu-${{ hashFiles('requirements-tts.txt') }}
       - name: Cài thư viện giọng
-        if: steps.plan.outputs.todo != '0'
         run: pip install -q -r requirements-tts.txt
+      - uses: actions/download-artifact@v5
+        with:
+          name: todo
       - name: Đọc tin
-        if: steps.plan.outputs.changed == '1'
-        run: python make_voices.py
+        run: python make_voices.py --read ${{ matrix.shard }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phan-${{ strategy.job-index }}
+          path: parts
+          retention-days: 1
+
+  # một máy lỗi thì vẫn đưa lên phần các máy khác đã đọc; tin thiếu để lượt sau
+  publish:
+    needs: [plan, read]
+    if: ${{ !cancelled() && needs.plan.outputs.changed == '1' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      pages: write
+      id-token: write
+      contents: read
+    environment:
+      name: github-pages
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v5
+        with:
+          pattern: phan-*
+          path: parts
+          merge-multiple: true
+      - name: Ghép với giọng đã có
+        run: |
+          pip install -q httpx
+          python make_voices.py --publish
       - uses: actions/upload-pages-artifact@v4
-        if: steps.plan.outputs.changed == '1'
         with:
           path: site
       # GitHub đôi khi chưa kịp ghi nhận file vừa tải lên ("No artifacts named github-pages"): chờ rồi thử lại
       - uses: actions/deploy-pages@v4
         id: deploy
-        if: steps.plan.outputs.changed == '1'
         continue-on-error: true
       - name: Chờ rồi đưa lên lại
         if: steps.deploy.outcome == 'failure'
         run: sleep 30
       - uses: actions/deploy-pages@v4
         if: steps.deploy.outcome == 'failure'
+
+  keepalive:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # GitHub tắt lịch chạy nếu kho 60 ngày không có commit
+    steps:
+      - uses: actions/checkout@v5
       - name: Giữ lịch chạy (mỗi tháng một commit nhỏ)
-        if: github.event_name == 'schedule'
         run: |
           month=$(date -u +%Y-%m)
           if [ "$(cat .keepalive 2>/dev/null)" != "$month" ]; then

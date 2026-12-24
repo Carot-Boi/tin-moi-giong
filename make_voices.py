@@ -40,7 +40,7 @@ def spoken_time(iso: str | None) -> str:
 
 
 def text_of(a: dict, sources: dict) -> str:
-    name = (sources.get(a.get("source_id")) or {}).get("name") or a.get("source_id", "")
+    name = a.get("publisher") or (sources.get(a.get("source_id")) or {}).get("name") or a.get("source_id", "")
     when = spoken_time(a.get("published_at"))
     when = f", đăng {when}" if when else ""
     return f"Tin từ {name}{when}. {a.get('title_vi', '').strip()}. {a.get('summary_vi', '').strip()}"
